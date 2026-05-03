@@ -485,12 +485,12 @@ export default function Create() {
             {/* Template presets */}
             <div className="space-y-3">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider text-center">
-                Or start with a template
+                Or generate instantly with a template
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {TEMPLATES.map((t) => (
-                  <button
-                    key={t.label}
+                  <div key={t.label}
+                    className={`group relative flex flex-col items-start gap-1.5 p-3 rounded-xl border bg-gradient-to-br ${t.gradient} ${t.border} transition-all overflow-hidden cursor-pointer`}
                     onClick={() => {
                       setPrompt(t.prompt);
                       setStyle(t.style);
@@ -498,13 +498,29 @@ export default function Create() {
                       setDuration(t.duration);
                       textRef.current?.focus();
                     }}
-                    className={`group relative flex flex-col items-start gap-1.5 p-3 rounded-xl border bg-gradient-to-br ${t.gradient} ${t.border} transition-all text-left`}
                   >
                     <span className="text-2xl">{t.emoji}</span>
                     <span className="text-xs font-semibold text-foreground leading-tight">{t.label}</span>
                     <span className="text-[10px] text-muted-foreground capitalize">{t.style} · {t.duration}s</span>
-                    <Sparkles className="absolute top-2 right-2 w-3 h-3 text-muted-foreground/40 group-hover:text-primary/60 transition-colors" />
-                  </button>
+
+                    {/* 1-tap generate overlay */}
+                    <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity rounded-xl">
+                      <button
+                        className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPrompt(t.prompt);
+                          setStyle(t.style);
+                          setPlatform(t.platform);
+                          setDuration(t.duration);
+                          setTimeout(() => handleGenerate(), 0);
+                        }}
+                      >
+                        <Sparkles className="w-3 h-3" /> Generate Now
+                      </button>
+                      <span className="text-[10px] text-white/60">or click to edit</span>
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>

@@ -1,189 +1,186 @@
 import { useGetReelStats } from "@workspace/api-client-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Link } from "wouter";
 import { SiYoutube, SiTiktok, SiFacebook } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { motion } from "framer-motion";
 import { Badge } from "@/components/ui/badge";
+import { motion } from "framer-motion";
+import { Sparkles, Film, CheckCircle2, Loader2, Plus } from "lucide-react";
 import { cleanPrompt } from "@/lib/utils";
+
+const PLATFORM_ICON: Record<string, React.ElementType> = {
+  youtube: SiYoutube, tiktok: SiTiktok, facebook: SiFacebook,
+};
+const PLATFORM_COLOR: Record<string, string> = {
+  youtube: "text-red-500", tiktok: "text-cyan-400", facebook: "text-blue-500",
+};
 
 export default function Home() {
   const { data: stats, isLoading } = useGetReelStats();
 
-  if (isLoading) {
-    return (
-      <div className="space-y-8">
-        <div>
-          <Skeleton className="h-10 w-48 mb-2" />
-          <Skeleton className="h-5 w-64" />
-        </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          {[1, 2, 3].map(i => <Skeleton key={i} className="h-32" />)}
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return (
+    <div className="space-y-8">
+      <Skeleton className="h-48 w-full rounded-2xl" />
+      <div className="grid gap-4 md:grid-cols-3">{[1,2,3].map(i => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
+    </div>
+  );
 
-  const container = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1
-      }
-    }
-  };
-
-  const item = {
-    hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0 }
-  };
+  const total = stats?.totalReels ?? 0;
+  const completed = stats?.completedReels ?? 0;
+  const generating = stats?.generatingReels ?? 0;
+  const yt = stats?.byPlatform?.youtube ?? 0;
+  const tt = stats?.byPlatform?.tiktok ?? 0;
+  const fb = stats?.byPlatform?.facebook ?? 0;
+  const maxPlat = Math.max(1, yt, tt, fb);
 
   return (
-    <motion.div 
-      className="space-y-10"
-      variants={container}
-      initial="hidden"
-      animate="show"
-    >
-      <motion.div variants={item}>
-        <h1 className="text-4xl font-bold tracking-tight bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">Studio Dashboard</h1>
-        <p className="text-muted-foreground mt-2 text-lg">Your cinematic creations at a glance.</p>
-      </motion.div>
+    <motion.div className="space-y-8" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
 
-      <motion.div variants={item} className="grid gap-6 md:grid-cols-3">
-        <Card className="bg-card border-border overflow-hidden relative group">
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Total Generated</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-4xl font-bold">{stats?.totalReels || 0}</div>
-            <p className="text-xs text-muted-foreground mt-1">reels across all platforms</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-card border-border overflow-hidden relative group">
-          <div className="absolute inset-0 bg-gradient-to-br from-green-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Completed</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-4xl font-bold text-green-500">{stats?.completedReels || 0}</div>
-            <p className="text-xs text-muted-foreground mt-1">ready to download</p>
-          </CardContent>
-        </Card>
-        <Card className="bg-card border-border overflow-hidden relative group">
-          <div className="absolute inset-0 bg-gradient-to-br from-blue-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Generating</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-4xl font-bold text-blue-500">{stats?.generatingReels || 0}</div>
-            <p className="text-xs text-muted-foreground mt-1">currently rendering</p>
-          </CardContent>
-        </Card>
-      </motion.div>
-
-      <motion.div variants={item} className="grid gap-6 md:grid-cols-2">
-        <Card className="bg-card border-border">
-          <CardHeader>
-            <CardTitle>Platform Breakdown</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-red-500/10 text-red-500 rounded-lg">
-                <SiYoutube className="w-6 h-6" />
-              </div>
-              <div className="flex-1">
-                <div className="flex justify-between mb-1">
-                  <span className="font-medium">YouTube Shorts</span>
-                  <span className="text-muted-foreground">{stats?.byPlatform?.youtube || 0}</span>
-                </div>
-                <div className="h-2 bg-secondary rounded-full overflow-hidden">
-                  <div className="h-full bg-red-500 rounded-full" style={{ width: `${(stats?.byPlatform?.youtube || 0) / Math.max(1, stats?.totalReels || 1) * 100}%` }} />
-                </div>
-              </div>
+      {/* Hero banner */}
+      <div className="relative rounded-2xl overflow-hidden bg-gradient-to-br from-primary/20 via-primary/5 to-background border border-primary/20 p-8">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-primary/10 via-transparent to-transparent" />
+        <div className="relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 text-primary text-sm font-medium">
+              <Sparkles className="w-4 h-4" />
+              <span>ReelStudio AI</span>
             </div>
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-cyan-500/10 text-cyan-500 rounded-lg">
-                <SiTiktok className="w-6 h-6" />
-              </div>
-              <div className="flex-1">
-                <div className="flex justify-between mb-1">
-                  <span className="font-medium">TikTok</span>
-                  <span className="text-muted-foreground">{stats?.byPlatform?.tiktok || 0}</span>
-                </div>
-                <div className="h-2 bg-secondary rounded-full overflow-hidden">
-                  <div className="h-full bg-cyan-500 rounded-full" style={{ width: `${(stats?.byPlatform?.tiktok || 0) / Math.max(1, stats?.totalReels || 1) * 100}%` }} />
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="p-3 bg-blue-600/10 text-blue-600 rounded-lg">
-                <SiFacebook className="w-6 h-6" />
-              </div>
-              <div className="flex-1">
-                <div className="flex justify-between mb-1">
-                  <span className="font-medium">Facebook Reels</span>
-                  <span className="text-muted-foreground">{stats?.byPlatform?.facebook || 0}</span>
-                </div>
-                <div className="h-2 bg-secondary rounded-full overflow-hidden">
-                  <div className="h-full bg-blue-600 rounded-full" style={{ width: `${(stats?.byPlatform?.facebook || 0) / Math.max(1, stats?.totalReels || 1) * 100}%` }} />
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card border-border flex flex-col justify-center items-center p-8 text-center">
-          <div className="w-16 h-16 bg-primary/20 text-primary rounded-2xl flex items-center justify-center mb-6">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinelinejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/></svg>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+              Create AI-Powered<br />
+              <span className="bg-gradient-to-r from-primary to-purple-400 bg-clip-text text-transparent">
+                Short-Form Videos
+              </span>
+            </h1>
+            <p className="text-muted-foreground max-w-sm">
+              Type a prompt — get a cinematic reel ready for TikTok, YouTube Shorts & Facebook Reels.
+            </p>
           </div>
-          <h3 className="text-2xl font-bold mb-2">Ready to create?</h3>
-          <p className="text-muted-foreground mb-6">Turn your ideas into engaging video content in seconds.</p>
-          <Button asChild size="lg" className="w-full sm:w-auto font-bold">
-            <Link href="/create">Create New Reel</Link>
+          <Button asChild size="lg" className="font-bold shrink-0 px-6 shadow-lg shadow-primary/20">
+            <Link href="/create">
+              <Plus className="w-5 h-5 mr-2" />Create New Video
+            </Link>
           </Button>
-        </Card>
-      </motion.div>
-      
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <div className="grid grid-cols-3 gap-4">
+        {[
+          { label: "Total Reels", value: total, color: "text-foreground", bg: "from-white/5 to-white/0", icon: Film },
+          { label: "Completed", value: completed, color: "text-green-400", bg: "from-green-500/10 to-green-500/0", icon: CheckCircle2 },
+          { label: "Generating", value: generating, color: "text-yellow-400", bg: "from-yellow-500/10 to-yellow-500/0", icon: Loader2 },
+        ].map(({ label, value, color, bg, icon: Icon }) => (
+          <Card key={label} className={`bg-gradient-to-br ${bg} border-border`}>
+            <CardContent className="p-4 flex items-center gap-3">
+              <div className={`p-2 rounded-lg bg-white/5 ${color}`}>
+                <Icon className={`w-5 h-5 ${label === "Generating" && value > 0 ? "animate-spin" : ""}`} />
+              </div>
+              <div>
+                <div className={`text-2xl font-bold ${color}`}>{value}</div>
+                <div className="text-xs text-muted-foreground">{label}</div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {/* Platform breakdown */}
+      <Card className="border-border">
+        <CardContent className="p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Platform Breakdown</h2>
+          {[
+            { Icon: SiYoutube, label: "YouTube Shorts", count: yt, color: "bg-red-500",  text: "text-red-500" },
+            { Icon: SiTiktok,  label: "TikTok",         count: tt, color: "bg-cyan-400", text: "text-cyan-400" },
+            { Icon: SiFacebook,label: "Facebook Reels", count: fb, color: "bg-blue-500", text: "text-blue-500" },
+          ].map(({ Icon, label, count, color, text }) => (
+            <div key={label} className="flex items-center gap-3">
+              <Icon className={`w-4 h-4 shrink-0 ${text}`} />
+              <div className="flex-1 min-w-0">
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="font-medium">{label}</span>
+                  <span className="text-muted-foreground font-mono">{count}</span>
+                </div>
+                <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
+                  <motion.div
+                    className={`h-full ${color} rounded-full`}
+                    initial={{ width: 0 }}
+                    animate={{ width: `${(count / maxPlat) * 100}%` }}
+                    transition={{ duration: 0.8, ease: "easeOut" }}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      {/* Recent reels */}
       {stats?.recentReels && stats.recentReels.length > 0 && (
-        <motion.div variants={item}>
+        <div>
           <div className="flex justify-between items-center mb-4">
-            <h2 className="text-2xl font-bold">Recent Projects</h2>
-            <Button variant="link" asChild>
+            <h2 className="text-xl font-bold">Recent Reels</h2>
+            <Button variant="ghost" size="sm" asChild>
               <Link href="/library">View All</Link>
             </Button>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
-            {stats.recentReels.slice(0, 4).map(reel => (
-              <Link key={reel.id} href={`/reel/${reel.id}`}>
-                <Card className="group cursor-pointer hover:border-primary transition-colors bg-card h-full flex flex-col">
-                  <div className="aspect-[9/16] bg-secondary w-full relative overflow-hidden rounded-t-xl">
-                    {reel.frames && reel.frames.length > 0 ? (
-                      <img src={`data:image/jpeg;base64,${reel.frames[0]}`} alt="Frame" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-muted-foreground">No Preview</div>
-                    )}
-                    <div className="absolute top-2 right-2">
-                      <Badge variant={reel.status === 'completed' ? 'default' : reel.status === 'failed' ? 'destructive' : 'secondary'} className={reel.status === 'completed' ? 'bg-green-500 text-white' : ''}>
-                        {reel.status}
-                      </Badge>
+          <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+            {stats.recentReels.slice(0, 4).map((reel) => {
+              const PIcon = PLATFORM_ICON[reel.platform ?? "tiktok"] ?? SiTiktok;
+              const pColor = PLATFORM_COLOR[reel.platform ?? "tiktok"] ?? "text-cyan-400";
+              const thumb = reel.frames?.[0];
+              return (
+                <Link key={reel.id} href={`/reel/${reel.id}`}>
+                  <div className="group rounded-xl border border-border bg-card overflow-hidden cursor-pointer hover:border-primary/50 transition-colors">
+                    <div className="aspect-[9/16] relative overflow-hidden bg-secondary">
+                      {thumb ? (
+                        <img src={thumb} alt="preview" className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <Film className="w-8 h-8 text-muted-foreground/40" />
+                        </div>
+                      )}
+                      <div className="absolute top-2 left-2">
+                        <PIcon className={`w-3.5 h-3.5 ${pColor} drop-shadow`} />
+                      </div>
+                      <div className="absolute top-2 right-2">
+                        <Badge className={`text-[10px] px-1.5 py-0 ${
+                          reel.status === "completed"  ? "bg-green-500/20 text-green-400 border border-green-500/30" :
+                          reel.status === "generating" ? "bg-yellow-500/20 text-yellow-400 border border-yellow-500/30" :
+                          "bg-secondary text-muted-foreground border border-border"
+                        }`}>
+                          {reel.status}
+                        </Badge>
+                      </div>
+                    </div>
+                    <div className="p-2.5">
+                      <p className="text-xs font-medium line-clamp-2 text-foreground/90 leading-tight">
+                        {cleanPrompt(reel.title ?? reel.prompt)}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground mt-1 capitalize">{reel.style} · {reel.duration}s</p>
                     </div>
                   </div>
-                  <CardContent className="p-4 flex-1 flex flex-col">
-                    <p className="font-medium line-clamp-2 mb-2 flex-1 text-sm">{cleanPrompt(reel.prompt)}</p>
-                    <div className="flex justify-between items-center text-xs text-muted-foreground mt-auto">
-                      <span className="capitalize">{reel.platform}</span>
-                      <span>{reel.duration}s</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
+                </Link>
+              );
+            })}
           </div>
-        </motion.div>
+        </div>
+      )}
+
+      {/* Empty state */}
+      {(!stats?.recentReels || stats.recentReels.length === 0) && (
+        <div className="flex flex-col items-center justify-center py-16 text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
+            <Film className="w-8 h-8 text-primary/60" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold">No reels yet</h3>
+            <p className="text-muted-foreground text-sm mt-1">Create your first AI video reel</p>
+          </div>
+          <Button asChild>
+            <Link href="/create"><Plus className="w-4 h-4 mr-2" />Create First Reel</Link>
+          </Button>
+        </div>
       )}
     </motion.div>
   );
