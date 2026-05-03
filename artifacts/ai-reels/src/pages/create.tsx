@@ -51,6 +51,90 @@ const LANGUAGES = [
   { id: "french",  label: "French",         flag: "🇫🇷" },
 ] as const;
 
+/* ─── preset templates ───────────────────────────────────────────────────── */
+const TEMPLATES = [
+  {
+    emoji: "🌅",
+    label: "Morning Motivation",
+    prompt: "A powerful motivational reel about starting your day with energy and purpose, showing a sunrise over mountains with uplifting visuals",
+    style: "motivational" as const,
+    platform: "tiktok" as const,
+    duration: 30,
+    gradient: "from-orange-500/20 to-yellow-500/10",
+    border: "border-orange-500/20 hover:border-orange-500/50",
+  },
+  {
+    emoji: "✈️",
+    label: "Travel Highlight",
+    prompt: "A stunning cinematic travel reel showcasing beautiful exotic destinations, turquoise waters, ancient temples and breathtaking landscapes",
+    style: "cinematic" as const,
+    platform: "youtube" as const,
+    duration: 30,
+    gradient: "from-blue-500/20 to-cyan-500/10",
+    border: "border-blue-500/20 hover:border-blue-500/50",
+  },
+  {
+    emoji: "💪",
+    label: "Fitness & Gym",
+    prompt: "A high-energy gym workout reel with intense training scenes, heavy lifting, cardio bursts and an athlete pushing their limits",
+    style: "motivational" as const,
+    platform: "tiktok" as const,
+    duration: 15,
+    gradient: "from-red-500/20 to-pink-500/10",
+    border: "border-red-500/20 hover:border-red-500/50",
+  },
+  {
+    emoji: "🍔",
+    label: "Food Showcase",
+    prompt: "A mouthwatering food reel featuring close-up shots of delicious meals being prepared and plated, with steam and vibrant colors",
+    style: "cinematic" as const,
+    platform: "facebook" as const,
+    duration: 15,
+    gradient: "from-amber-500/20 to-orange-500/10",
+    border: "border-amber-500/20 hover:border-amber-500/50",
+  },
+  {
+    emoji: "💡",
+    label: "Did You Know",
+    prompt: "An educational 'did you know' facts reel with surprising science facts about the universe, presented with engaging visuals and clear explanations",
+    style: "educational" as const,
+    platform: "youtube" as const,
+    duration: 30,
+    gradient: "from-purple-500/20 to-violet-500/10",
+    border: "border-purple-500/20 hover:border-purple-500/50",
+  },
+  {
+    emoji: "🛍️",
+    label: "Product Showcase",
+    prompt: "A sleek product showcase reel for a modern tech gadget, with dramatic lighting, 360-degree views and highlighting key features",
+    style: "cinematic" as const,
+    platform: "facebook" as const,
+    duration: 30,
+    gradient: "from-teal-500/20 to-green-500/10",
+    border: "border-teal-500/20 hover:border-teal-500/50",
+  },
+  {
+    emoji: "🌙",
+    label: "Night City Vibes",
+    prompt: "A cinematic night city reel with neon lights reflecting on wet streets, time-lapse traffic, glowing skyscrapers and a moody atmosphere",
+    style: "cinematic" as const,
+    platform: "tiktok" as const,
+    duration: 30,
+    gradient: "from-indigo-500/20 to-blue-500/10",
+    border: "border-indigo-500/20 hover:border-indigo-500/50",
+  },
+  {
+    emoji: "📚",
+    label: "Study Tips",
+    prompt: "A helpful study tips reel for students with practical advice on focus, memory techniques and productivity hacks for better exam results",
+    style: "educational" as const,
+    platform: "youtube" as const,
+    duration: 60,
+    gradient: "from-green-500/20 to-emerald-500/10",
+    border: "border-green-500/20 hover:border-green-500/50",
+  },
+] as const;
+
 /* ─── video export helpers ───────────────────────────────────────────────── */
 async function loadImg(src: string): Promise<HTMLImageElement> {
   return new Promise((res, rej) => {
@@ -397,6 +481,33 @@ export default function Create() {
                 </motion.div>
               )}
             </AnimatePresence>
+
+            {/* Template presets */}
+            <div className="space-y-3">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider text-center">
+                Or start with a template
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {TEMPLATES.map((t) => (
+                  <button
+                    key={t.label}
+                    onClick={() => {
+                      setPrompt(t.prompt);
+                      setStyle(t.style);
+                      setPlatform(t.platform);
+                      setDuration(t.duration);
+                      textRef.current?.focus();
+                    }}
+                    className={`group relative flex flex-col items-start gap-1.5 p-3 rounded-xl border bg-gradient-to-br ${t.gradient} ${t.border} transition-all text-left`}
+                  >
+                    <span className="text-2xl">{t.emoji}</span>
+                    <span className="text-xs font-semibold text-foreground leading-tight">{t.label}</span>
+                    <span className="text-[10px] text-muted-foreground capitalize">{t.style} · {t.duration}s</span>
+                    <Sparkles className="absolute top-2 right-2 w-3 h-3 text-muted-foreground/40 group-hover:text-primary/60 transition-colors" />
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <p className="text-center text-xs text-muted-foreground">Press Ctrl+Enter to generate quickly</p>
           </motion.div>
