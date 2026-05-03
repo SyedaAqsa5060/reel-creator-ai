@@ -264,7 +264,7 @@ router.post("/openai/reels/:id/generate-stream", async (req, res): Promise<void>
 
     // 2. Generate images for each scene (max 4)
     const frameScenes = scenes.slice(0, 4);
-    const framePromises: Promise<string>[] = frameScenes.map(async (scene, i) => {
+    const framePromises: Promise<string | null>[] = frameScenes.map(async (scene, i) => {
       sendEvent({ type: "frame", index: i, total: frameScenes.length, message: `Generating scene ${i + 1}...` });
       const styleModifiers: Record<string, string> = {
         cinematic: "cinematic, film quality, dramatic lighting, high resolution",
@@ -274,37 +274,48 @@ router.post("/openai/reels/:id/generate-stream", async (req, res): Promise<void>
         educational: "clean, informative, educational illustration, clear visuals",
       };
       const stylePrompt = styleModifiers[existing.style] ?? "high quality";
-      const imageBuffer = await generateImageBuffer(
-        `${scene.description}. Style: ${stylePrompt}. No text in image.`,
-        "1024x1024"
-      );
-      return `data:image/png;base64,${imageBuffer.toString("base64")}`;
+      try {
+        const imageBuffer = await generateImageBuffer(
+          `${scene.description}. Style: ${stylePrompt}. No text in image.`,
+          "1024x1024"
+        );
+        return `data:image/png;base64,${imageBuffer.toString("base64")}`;
+      } catch (imgErr) {
+        req.log.warn({ imgErr, sceneIndex: i }, "Frame generation failed, skipping");
+        return null;
+      }
     });
 
-    const frames = await Promise.all(framePromises);
+    const frameResults = await Promise.allSettled(framePromises);
+    const frames = frameResults
+      .map((r) => (r.status === "fulfilled" ? r.value : null))
+      .filter((f): f is string => f !== null);
     sendEvent({ type: "frames_done", count: frames.length });
 
-    // 3. Generate audio narration using TTS
-    sendEvent({ type: "status", message: "Generating audio narration..." });
-    const voiceMap: Record<string, string> = {
-      narrator: "onyx",
-      energetic: "fable",
-      calm: "nova",
-      dramatic: "echo",
-      friendly: "alloy",
-    };
-    const voice = voiceMap[existing.voiceStyle] ?? "alloy";
-
-    const ttsResponse = await openai.audio.speech.create({
-      model: "tts-1",
-      voice: voice as "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer",
-      input: fullNarration.slice(0, 4096),
-    });
-
-    const audioBuffer = Buffer.from(await ttsResponse.arrayBuffer());
-    const audioBase64 = `data:audio/mp3;base64,${audioBuffer.toString("base64")}`;
-
-    sendEvent({ type: "audio_done" });
+    // 3. Try audio narration (optional — not all AI proxies support TTS)
+    let audioBase64: string | null = null;
+    try {
+      sendEvent({ type: "status", message: "Generating audio narration..." });
+      const voiceMap: Record<string, string> = {
+        narrator: "onyx",
+        energetic: "fable",
+        calm: "nova",
+        dramatic: "echo",
+        friendly: "alloy",
+      };
+      const voice = voiceMap[existing.voiceStyle] ?? "alloy";
+      const ttsResponse = await openai.audio.speech.create({
+        model: "tts-1",
+        voice: voice as "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer",
+        input: fullNarration.slice(0, 4096),
+      });
+      const audioBuffer = Buffer.from(await ttsResponse.arrayBuffer());
+      audioBase64 = `data:audio/mp3;base64,${audioBuffer.toString("base64")}`;
+      sendEvent({ type: "audio_done" });
+    } catch (audioErr) {
+      req.log.warn({ audioErr }, "Audio generation skipped (not supported or limit reached)");
+      sendEvent({ type: "status", message: "Audio skipped — continuing..." });
+    }
 
     // 4. Save everything
     const [updated] = await db
@@ -314,7 +325,7 @@ router.post("/openai/reels/:id/generate-stream", async (req, res): Promise<void>
         title,
         script: fullNarration,
         frames,
-        audioBase64,
+        ...(audioBase64 ? { audioBase64 } : {}),
       })
       .where(eq(reelsTable.id, id))
       .returning();
