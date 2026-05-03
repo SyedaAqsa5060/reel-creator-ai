@@ -17,6 +17,45 @@ import {
 import { generateImageBuffer } from "@workspace/integrations-openai-ai-server";
 import { openai } from "@workspace/integrations-openai-ai-server";
 
+const STYLE_GRADIENTS: Record<string, [string, string]> = {
+  cinematic: ["#0a0a1a", "#1a1040"],
+  cartoon:   ["#1a0a3a", "#3a1a6a"],
+  documentary: ["#0a1a0a", "#1a2a1a"],
+  motivational: ["#1a0a00", "#3a1a00"],
+  educational: ["#001a1a", "#002a3a"],
+};
+
+function makePlaceholderFrame(description: string, style: string, index: number): string {
+  const [bg1, bg2] = STYLE_GRADIENTS[style] ?? ["#0a0a1a", "#1a1040"];
+  const words = description.slice(0, 80).split(" ");
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > 22) { lines.push(cur.trim()); cur = w; }
+    else cur = (cur + " " + w).trim();
+  }
+  if (cur) lines.push(cur.trim());
+  const textLines = lines.slice(0, 4).map((l, i) =>
+    `<text x="512" y="${460 + i * 38}" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-size="28" font-family="sans-serif">${l}</text>`
+  ).join("\n");
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="576" height="1024" viewBox="0 0 576 1024">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${bg1}"/>
+      <stop offset="100%" stop-color="${bg2}"/>
+    </linearGradient>
+  </defs>
+  <rect width="576" height="1024" fill="url(#g)"/>
+  <circle cx="288" cy="300" r="120" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.12)" stroke-width="2"/>
+  <circle cx="288" cy="300" r="80" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+  <text x="288" y="315" text-anchor="middle" fill="rgba(255,255,255,0.5)" font-size="64">🎬</text>
+  <text x="288" y="400" text-anchor="middle" fill="rgba(255,255,255,0.4)" font-size="20" font-family="sans-serif">Scene ${index + 1}</text>
+  ${textLines}
+</svg>`;
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+}
+
 const router: IRouter = Router();
 
 router.get("/reels/stats", async (req, res): Promise<void> => {
@@ -232,33 +271,42 @@ router.post("/openai/reels/:id/generate-stream", async (req, res): Promise<void>
 
     sendEvent({ type: "status", message: "Generating script..." });
 
-    // 1. Generate script using GPT
-    const scriptResponse = await openai.chat.completions.create({
-      model: "gpt-5.4",
-      max_completion_tokens: 1024,
-      messages: [
-        {
-          role: "system",
-          content: `You are a creative reel scriptwriter. Generate a short, engaging script for a ${existing.style} style social media reel. The script should be suitable for ${existing.platform} and last approximately ${existing.duration} seconds. Include visual scene descriptions and narration text. Format: JSON with fields: title (string), scenes (array of {description: string, narration: string}), fullNarration (string).`,
-        },
-        {
-          role: "user",
-          content: `Create a reel script about: ${existing.prompt}`,
-        },
-      ],
-    });
+    // 1. Generate script using GPT (with fallback if budget exceeded)
+    let title = existing.title ?? existing.prompt.slice(0, 60);
+    let scenes: Array<{ description: string; narration: string }> = [{ description: existing.prompt, narration: existing.prompt }];
+    let fullNarration = existing.prompt;
 
-    const scriptContent = scriptResponse.choices[0]?.message?.content ?? "{}";
-    let scriptData: { title?: string; scenes?: Array<{ description: string; narration: string }>; fullNarration?: string } = {};
     try {
-      scriptData = JSON.parse(scriptContent);
-    } catch {
-      scriptData = { title: existing.prompt, scenes: [{ description: existing.prompt, narration: existing.prompt }], fullNarration: existing.prompt };
-    }
+      const scriptResponse = await openai.chat.completions.create({
+        model: "gpt-4o-mini",
+        max_completion_tokens: 1024,
+        messages: [
+          {
+            role: "system",
+            content: `You are a creative reel scriptwriter. Generate a short, engaging script for a ${existing.style} style social media reel for ${existing.platform}, lasting ~${existing.duration} seconds. Respond ONLY with valid JSON: {"title": string, "scenes": [{"description": string, "narration": string}], "fullNarration": string}. Generate 4 scenes maximum.`,
+          },
+          {
+            role: "user",
+            content: `Create a reel script about: ${existing.prompt}`,
+          },
+        ],
+      });
 
-    const title = scriptData.title ?? existing.prompt;
-    const scenes = scriptData.scenes ?? [{ description: existing.prompt, narration: existing.prompt }];
-    const fullNarration = scriptData.fullNarration ?? scenes.map((s) => s.narration).join(" ");
+      const scriptContent = scriptResponse.choices[0]?.message?.content ?? "{}";
+      const cleaned = scriptContent.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+      let scriptData: { title?: string; scenes?: Array<{ description: string; narration: string }>; fullNarration?: string } = {};
+      try {
+        scriptData = JSON.parse(cleaned);
+      } catch {
+        scriptData = {};
+      }
+      title = scriptData.title ?? title;
+      scenes = scriptData.scenes ?? scenes;
+      fullNarration = scriptData.fullNarration ?? scenes.map((s) => s.narration).join(" ");
+    } catch (scriptErr) {
+      req.log.warn({ scriptErr }, "Script generation via AI failed, using prompt as fallback");
+      sendEvent({ type: "status", message: "Script AI unavailable, using your prompt..." });
+    }
 
     sendEvent({ type: "script", title, scenes: scenes.length });
 
@@ -281,8 +329,8 @@ router.post("/openai/reels/:id/generate-stream", async (req, res): Promise<void>
         );
         return `data:image/png;base64,${imageBuffer.toString("base64")}`;
       } catch (imgErr) {
-        req.log.warn({ imgErr, sceneIndex: i }, "Frame generation failed, skipping");
-        return null;
+        req.log.warn({ imgErr, sceneIndex: i }, "Frame generation failed, using placeholder");
+        return makePlaceholderFrame(scene.description, existing.style, i);
       }
     });
 
