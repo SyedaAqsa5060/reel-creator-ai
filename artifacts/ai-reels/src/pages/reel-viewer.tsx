@@ -278,6 +278,28 @@ export default function ReelViewer({ params }: ReelViewerProps) {
                 <Loader2 className="w-10 h-10 animate-spin text-primary" />
                 <span className="text-sm">Generating...</span>
               </div>
+            ) : exporting ? (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-4 text-muted-foreground px-6">
+                <div className="relative">
+                  <Video className="w-12 h-12 text-primary/40" />
+                  <Loader2 className="w-6 h-6 animate-spin text-primary absolute -bottom-1 -right-1" />
+                </div>
+                <div className="text-center space-y-2 w-full">
+                  <p className="text-sm font-medium text-foreground">Creating video...</p>
+                  <Progress value={exportProgress} className="h-2" />
+                  <p className="text-xs text-muted-foreground">{Math.round(exportProgress)}%</p>
+                </div>
+              </div>
+            ) : videoBlobUrl ? (
+              <video
+                src={videoBlobUrl}
+                controls
+                autoPlay
+                loop
+                playsInline
+                className="w-full h-full object-cover"
+                style={{ colorScheme: "dark" }}
+              />
             ) : !hasFrames ? (
               <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-muted-foreground">
                 <Film className="w-10 h-10" /><span className="text-sm">No frames available</span>
@@ -321,25 +343,28 @@ export default function ReelViewer({ params }: ReelViewerProps) {
             )}
           </div>
 
-          {/* Export Video Button */}
+          {/* Action Buttons */}
           {reel.status === "completed" && hasFrames && (
             <div className="space-y-2">
-              <Button
-                className={`w-full font-semibold ${exportDone ? "bg-green-600 hover:bg-green-700" : ""}`}
-                onClick={handleExportVideo}
-                disabled={exporting}
-              >
-                {exporting ? (
-                  <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating Video... {Math.round(exportProgress)}%</>
-                ) : exportDone ? (
-                  <><CheckCircle2 className="w-4 h-4 mr-2" />Download Video (.webm)</>
-                ) : (
-                  <><Video className="w-4 h-4 mr-2" />Export as Video</>
-                )}
-              </Button>
-              {exporting && <Progress value={exportProgress} className="h-1.5" />}
-              {!exporting && !exportDone && (
-                <p className="text-xs text-muted-foreground text-center">Combines all frames into a downloadable video file</p>
+              {!videoBlobUrl && (
+                <Button className="w-full font-semibold" onClick={handleExportVideo} disabled={exporting}>
+                  {exporting
+                    ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Creating Video...</>
+                    : <><Video className="w-4 h-4 mr-2" />Generate Video</>}
+                </Button>
+              )}
+              {videoBlobUrl && (
+                <div className="flex gap-2">
+                  <Button variant="outline" className="flex-1" onClick={() => setVideoBlobUrl(null)}>
+                    <Film className="w-4 h-4 mr-2" />Frames
+                  </Button>
+                  <Button className="flex-1 bg-green-600 hover:bg-green-700 font-semibold" onClick={handleExportVideo}>
+                    <Download className="w-4 h-4 mr-2" />Download
+                  </Button>
+                </div>
+              )}
+              {!videoBlobUrl && !exporting && (
+                <p className="text-xs text-muted-foreground text-center">Combines frames into a playable video</p>
               )}
             </div>
           )}
