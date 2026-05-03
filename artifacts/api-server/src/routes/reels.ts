@@ -36,7 +36,7 @@ function makePlaceholderFrame(description: string, style: string, index: number)
   }
   if (cur) lines.push(cur.trim());
   const textLines = lines.slice(0, 4).map((l, i) =>
-    `<text x="512" y="${460 + i * 38}" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-size="28" font-family="sans-serif">${l}</text>`
+    `<text x="288" y="${460 + i * 38}" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-size="28" font-family="sans-serif">${l}</text>`
   ).join("\n");
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="576" height="1024" viewBox="0 0 576 1024">

@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { SiYoutube, SiTiktok, SiFacebook } from "react-icons/si";
 import { Play, Pause, Volume2, VolumeX, Download, ArrowLeft, Clock, Film, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { cleanPrompt } from "@/lib/utils";
 
 const PLATFORM_CONFIG = {
   youtube: { label: "YouTube Shorts", Icon: SiYoutube, color: "text-red-500", aspect: "9/16" },
@@ -150,7 +151,7 @@ export default function ReelViewer({ params }: ReelViewerProps) {
           <Link href="/library"><ArrowLeft className="w-5 h-5" /></Link>
         </Button>
         <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold truncate">{reel.title ?? reel.prompt}</h1>
+          <h1 className="text-2xl font-bold truncate">{cleanPrompt(reel.title ?? reel.prompt)}</h1>
           <div className="flex items-center gap-3 mt-1">
             <div className={`flex items-center gap-1.5 text-sm ${platformCfg.color}`}>
               <PlatformIcon className="w-4 h-4" />
@@ -270,7 +271,7 @@ export default function ReelViewer({ params }: ReelViewerProps) {
               <CardTitle className="text-sm text-muted-foreground uppercase tracking-wider">Original Prompt</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-base leading-relaxed">{reel.prompt}</p>
+              <p className="text-base leading-relaxed">{cleanPrompt(reel.prompt)}</p>
             </CardContent>
           </Card>
 
@@ -281,7 +282,7 @@ export default function ReelViewer({ params }: ReelViewerProps) {
                 <CardTitle className="text-sm text-muted-foreground uppercase tracking-wider">Generated Script</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap">{reel.script}</p>
+                <p className="text-sm leading-relaxed text-foreground/90 whitespace-pre-wrap">{cleanPrompt(reel.script ?? "")}</p>
               </CardContent>
             </Card>
           )}

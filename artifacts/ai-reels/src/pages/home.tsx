@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { motion } from "framer-motion";
 import { Badge } from "@/components/ui/badge";
+import { cleanPrompt } from "@/lib/utils";
 
 export default function Home() {
   const { data: stats, isLoading } = useGetReelStats();
@@ -172,7 +173,7 @@ export default function Home() {
                     </div>
                   </div>
                   <CardContent className="p-4 flex-1 flex flex-col">
-                    <p className="font-medium line-clamp-2 mb-2 flex-1 text-sm">{reel.prompt}</p>
+                    <p className="font-medium line-clamp-2 mb-2 flex-1 text-sm">{cleanPrompt(reel.prompt)}</p>
                     <div className="flex justify-between items-center text-xs text-muted-foreground mt-auto">
                       <span className="capitalize">{reel.platform}</span>
                       <span>{reel.duration}s</span>

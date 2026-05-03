@@ -8,6 +8,7 @@ import {
   getGetReelStatsQueryKey,
 } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { cleanPrompt } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -171,7 +172,7 @@ export default function Library() {
                       {reel.frames && reel.frames.length > 0 ? (
                         <img
                           src={reel.frames[0]}
-                          alt={reel.title ?? reel.prompt}
+                          alt={cleanPrompt(reel.title ?? reel.prompt)}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
                       ) : (
@@ -219,7 +220,7 @@ export default function Library() {
                     </div>
                     <CardContent className="p-3">
                       <p className="text-xs font-medium line-clamp-2 text-foreground/90">
-                        {reel.title ?? reel.prompt}
+                        {cleanPrompt(reel.title ?? reel.prompt)}
                       </p>
                       <p className="text-xs text-muted-foreground mt-1 capitalize">{reel.style}</p>
                     </CardContent>
