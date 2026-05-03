@@ -17,42 +17,181 @@ import {
 import { generateImageBuffer } from "@workspace/integrations-openai-ai-server";
 import { openai } from "@workspace/integrations-openai-ai-server";
 
-const STYLE_GRADIENTS: Record<string, [string, string]> = {
-  cinematic: ["#0a0a1a", "#1a1040"],
-  cartoon:   ["#1a0a3a", "#3a1a6a"],
-  documentary: ["#0a1a0a", "#1a2a1a"],
-  motivational: ["#1a0a00", "#3a1a00"],
-  educational: ["#001a1a", "#002a3a"],
-};
-
-function makePlaceholderFrame(description: string, style: string, index: number): string {
-  const [bg1, bg2] = STYLE_GRADIENTS[style] ?? ["#0a0a1a", "#1a1040"];
-  const words = description.slice(0, 80).split(" ");
+function wrapText(text: string, maxChars: number, maxLines: number): string[] {
+  const words = text.replace(/[<>&"]/g, " ").split(" ").filter(Boolean);
   const lines: string[] = [];
   let cur = "";
   for (const w of words) {
-    if ((cur + " " + w).trim().length > 22) { lines.push(cur.trim()); cur = w; }
+    if (lines.length >= maxLines) break;
+    if ((cur + " " + w).trim().length > maxChars) { if (cur) lines.push(cur.trim()); cur = w; }
     else cur = (cur + " " + w).trim();
   }
-  if (cur) lines.push(cur.trim());
-  const textLines = lines.slice(0, 4).map((l, i) =>
-    `<text x="288" y="${460 + i * 38}" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-size="28" font-family="sans-serif">${l}</text>`
-  ).join("\n");
+  if (cur && lines.length < maxLines) lines.push(cur.trim());
+  return lines;
+}
+
+function makePlaceholderFrame(description: string, style: string, index: number): string {
+  // Scene-varied palettes — each scene gets a distinct mood
+  const palettes: Record<string, Array<{ bg1: string; bg2: string; bg3: string; accent: string; glow: string }>> = {
+    cinematic: [
+      { bg1: "#050510", bg2: "#0d0d2e", bg3: "#1a0d3a", accent: "#6c63ff", glow: "rgba(108,99,255,0.3)" },
+      { bg1: "#0d0500", bg2: "#2a1000", bg3: "#3d1500", accent: "#ff6b35", glow: "rgba(255,107,53,0.3)" },
+      { bg1: "#001020", bg2: "#003050", bg3: "#004070", accent: "#00d4ff", glow: "rgba(0,212,255,0.3)" },
+      { bg1: "#100510", bg2: "#2a0a2a", bg3: "#3d0d3d", accent: "#e040fb", glow: "rgba(224,64,251,0.3)" },
+    ],
+    motivational: [
+      { bg1: "#1a0500", bg2: "#3d1200", bg3: "#6b2100", accent: "#ff9500", glow: "rgba(255,149,0,0.4)" },
+      { bg1: "#001a05", bg2: "#003d12", bg3: "#006b21", accent: "#00e676", glow: "rgba(0,230,118,0.4)" },
+      { bg1: "#0d001a", bg2: "#250040", bg3: "#3d0070", accent: "#d500f9", glow: "rgba(213,0,249,0.4)" },
+      { bg1: "#001020", bg2: "#00253d", bg3: "#003d6b", accent: "#2979ff", glow: "rgba(41,121,255,0.4)" },
+    ],
+    cartoon: [
+      { bg1: "#1a0030", bg2: "#3d0070", bg3: "#6a00c0", accent: "#f72585", glow: "rgba(247,37,133,0.5)" },
+      { bg1: "#001a30", bg2: "#003d70", bg3: "#006ac0", accent: "#4cc9f0", glow: "rgba(76,201,240,0.5)" },
+      { bg1: "#001a10", bg2: "#003d25", bg3: "#006a40", accent: "#06d6a0", glow: "rgba(6,214,160,0.5)" },
+      { bg1: "#1a1500", bg2: "#3d3200", bg3: "#6a5500", accent: "#ffd60a", glow: "rgba(255,214,10,0.5)" },
+    ],
+    documentary: [
+      { bg1: "#080808", bg2: "#141414", bg3: "#1e1e1e", accent: "#e0e0e0", glow: "rgba(224,224,224,0.2)" },
+      { bg1: "#0a0c08", bg2: "#161a10", bg3: "#202818", accent: "#a5c882", glow: "rgba(165,200,130,0.25)" },
+      { bg1: "#08080c", bg2: "#10101e", bg3: "#18182a", accent: "#8899cc", glow: "rgba(136,153,204,0.25)" },
+      { bg1: "#0c0a08", bg2: "#1e1810", bg3: "#2a2218", accent: "#c8a882", glow: "rgba(200,168,130,0.25)" },
+    ],
+    educational: [
+      { bg1: "#001030", bg2: "#002060", bg3: "#003090", accent: "#4db8ff", glow: "rgba(77,184,255,0.35)" },
+      { bg1: "#001520", bg2: "#003040", bg3: "#004060", accent: "#00e5ff", glow: "rgba(0,229,255,0.35)" },
+      { bg1: "#100030", bg2: "#200060", bg3: "#300090", accent: "#b388ff", glow: "rgba(179,136,255,0.35)" },
+      { bg1: "#001a10", bg2: "#003020", bg3: "#005030", accent: "#69f0ae", glow: "rgba(105,240,174,0.35)" },
+    ],
+  };
+
+  const stylePals = palettes[style] ?? palettes.cinematic;
+  const pal = stylePals[index % stylePals.length];
+
+  // Scene visual elements based on style + index variation
+  const sceneVariants = index % 4;
+
+  const buildDecor = () => {
+    if (style === "cinematic") {
+      return `
+  <!-- letterbox bars -->
+  <rect x="0" y="0" width="576" height="80" fill="rgba(0,0,0,0.8)"/>
+  <rect x="0" y="944" width="576" height="80" fill="rgba(0,0,0,0.8)"/>
+  <!-- light leak -->
+  <ellipse cx="${sceneVariants < 2 ? 50 : 526}" cy="${150 + sceneVariants * 80}" rx="120" ry="200" fill="${pal.glow}" opacity="0.5"/>
+  <!-- horizon line -->
+  <line x1="0" y1="512" x2="576" y2="512" stroke="${pal.accent}" stroke-width="0.5" opacity="0.3"/>
+  <!-- vignette rings -->
+  <ellipse cx="288" cy="512" rx="350" ry="600" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="80"/>
+  <!-- focal point -->
+  <circle cx="288" cy="${300 + sceneVariants * 30}" r="180" fill="none" stroke="${pal.accent}" stroke-width="0.8" opacity="0.25" stroke-dasharray="8 12"/>
+  <circle cx="288" cy="${300 + sceneVariants * 30}" r="90" fill="${pal.glow}" opacity="0.15"/>`;
+    }
+    if (style === "motivational") {
+      const rays = Array.from({ length: 12 }, (_, i) => {
+        const angle = (i / 12) * Math.PI * 2;
+        const x2 = 288 + Math.cos(angle) * 700;
+        const y2 = 420 + Math.sin(angle) * 700;
+        return `<line x1="288" y1="420" x2="${x2.toFixed(0)}" y2="${y2.toFixed(0)}" stroke="${pal.accent}" stroke-width="1.5" opacity="${0.05 + (i % 3) * 0.03}"/>`;
+      }).join("\n  ");
+      return `
+  ${rays}
+  <circle cx="288" cy="420" r="200" fill="${pal.glow}" opacity="0.2"/>
+  <circle cx="288" cy="420" r="120" fill="${pal.glow}" opacity="0.2"/>
+  <circle cx="288" cy="420" r="60" fill="${pal.glow}" opacity="0.3"/>
+  <polygon points="288,${300 + sceneVariants * 10} ${228 + sceneVariants * 5},${430} ${348 - sceneVariants * 5},${430}" fill="${pal.accent}" opacity="0.6"/>`;
+    }
+    if (style === "cartoon") {
+      const bubbles = Array.from({ length: 8 }, (_, i) => {
+        const cx = 80 + (i % 4) * 120 + (i > 3 ? 60 : 0);
+        const cy = 150 + (i < 4 ? 0 : 400) + Math.sin(i) * 40;
+        const r = 20 + (i % 3) * 25;
+        return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${pal.accent}" opacity="${0.08 + (i % 3) * 0.04}"/>`;
+      }).join("\n  ");
+      return `
+  ${bubbles}
+  <rect x="80" y="350" width="416" height="240" rx="30" fill="${pal.glow}" opacity="0.15"/>
+  <rect x="100" y="370" width="376" height="200" rx="20" fill="none" stroke="${pal.accent}" stroke-width="3" opacity="0.3"/>
+  <!-- star decorations -->
+  <text x="60" y="280" font-size="40" opacity="0.4">${["⭐","✨","💫","🌟"][sceneVariants]}</text>
+  <text x="480" y="380" font-size="30" opacity="0.4">${["💥","🎯","🔥","⚡"][sceneVariants]}</text>`;
+    }
+    if (style === "documentary") {
+      return `
+  <!-- grid overlay -->
+  <line x1="192" y1="0" x2="192" y2="1024" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+  <line x1="384" y1="0" x2="384" y2="1024" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+  <line x1="0" y1="341" x2="576" y2="341" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+  <line x1="0" y1="683" x2="576" y2="683" stroke="rgba(255,255,255,0.04)" stroke-width="1"/>
+  <!-- subject area -->
+  <rect x="138" y="200" width="300" height="380" rx="4" fill="none" stroke="${pal.accent}" stroke-width="1" opacity="0.4" stroke-dasharray="4 8"/>
+  <!-- corner marks -->
+  <polyline points="138,220 138,200 158,200" fill="none" stroke="${pal.accent}" stroke-width="2" opacity="0.6"/>
+  <polyline points="418,200 438,200 438,220" fill="none" stroke="${pal.accent}" stroke-width="2" opacity="0.6"/>
+  <polyline points="138,560 138,580 158,580" fill="none" stroke="${pal.accent}" stroke-width="2" opacity="0.6"/>
+  <polyline points="418,580 438,580 438,560" fill="none" stroke="${pal.accent}" stroke-width="2" opacity="0.6"/>
+  <!-- REC indicator -->
+  <circle cx="520" cy="100" r="8" fill="#ff3b30" opacity="0.9"/>
+  <text x="536" y="105" font-size="14" fill="rgba(255,255,255,0.7)" font-family="monospace">REC</text>
+  <!-- timecode -->
+  <text x="30" y="105" font-size="13" fill="rgba(255,255,255,0.5)" font-family="monospace">00:${String(index * 8).padStart(2,"0")}:00:00</text>`;
+    }
+    // educational
+    return `
+  <!-- header bar -->
+  <rect x="0" y="0" width="576" height="120" fill="${pal.accent}" opacity="0.12"/>
+  <rect x="0" y="116" width="576" height="4" fill="${pal.accent}" opacity="0.6"/>
+  <!-- content area -->
+  <rect x="40" y="180" width="496" height="560" rx="12" fill="rgba(255,255,255,0.04)" stroke="${pal.accent}" stroke-width="1" opacity="0.3"/>
+  <!-- bullet points -->
+  ${[0,1,2].map(i => `
+  <circle cx="80" cy="${300 + i * 90}" r="8" fill="${pal.accent}" opacity="0.5"/>
+  <rect x="102" y="${290 + i * 90}" width="${180 - i * 30}" height="8" rx="4" fill="${pal.accent}" opacity="0.2"/>
+  `).join("")}
+  <!-- icon area -->
+  <circle cx="288" cy="500" r="70" fill="${pal.glow}" opacity="0.3"/>
+  <text x="288" y="520" text-anchor="middle" font-size="60">${["📊","🔬","💡","📚"][sceneVariants]}</text>`;
+  };
+
+  // Title text wrapping
+  const titleLines = wrapText(description, 20, 3);
+  const titleY = 830;
+  const titleSvg = titleLines.map((l, i) =>
+    `<text x="288" y="${titleY + i * 42}" text-anchor="middle" fill="rgba(255,255,255,0.95)" font-size="${i === 0 ? 30 : 26}" font-weight="${i === 0 ? "bold" : "normal"}" font-family="system-ui,sans-serif">${l}</text>`
+  ).join("\n  ");
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="576" height="1024" viewBox="0 0 576 1024">
   <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="${bg1}"/>
-      <stop offset="100%" stop-color="${bg2}"/>
+    <radialGradient id="rg" cx="40%" cy="35%" r="70%">
+      <stop offset="0%" stop-color="${pal.bg3}"/>
+      <stop offset="60%" stop-color="${pal.bg2}"/>
+      <stop offset="100%" stop-color="${pal.bg1}"/>
+    </radialGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="18"/></filter>
+  </defs>
+  <!-- background -->
+  <rect width="576" height="1024" fill="url(#rg)"/>
+  <!-- ambient glow blob -->
+  <ellipse cx="288" cy="400" rx="280" ry="300" fill="${pal.accent}" opacity="0.06" filter="url(#blur)"/>
+  ${buildDecor()}
+  <!-- bottom gradient overlay for text -->
+  <defs>
+    <linearGradient id="btm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="transparent"/>
+      <stop offset="100%" stop-color="rgba(0,0,0,0.85)"/>
     </linearGradient>
   </defs>
-  <rect width="576" height="1024" fill="url(#g)"/>
-  <circle cx="288" cy="300" r="120" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.12)" stroke-width="2"/>
-  <circle cx="288" cy="300" r="80" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
-  <text x="288" y="315" text-anchor="middle" fill="rgba(255,255,255,0.5)" font-size="64">🎬</text>
-  <text x="288" y="400" text-anchor="middle" fill="rgba(255,255,255,0.4)" font-size="20" font-family="sans-serif">Scene ${index + 1}</text>
-  ${textLines}
+  <rect x="0" y="700" width="576" height="324" fill="url(#btm)"/>
+  <!-- scene label -->
+  <text x="30" y="790" font-size="12" fill="${pal.accent}" font-family="monospace" opacity="0.8" letter-spacing="3">SCENE ${index + 1}</text>
+  <rect x="30" y="797" width="60" height="1.5" fill="${pal.accent}" opacity="0.5"/>
+  <!-- title text -->
+  ${titleSvg}
+  <!-- style badge -->
+  <rect x="30" y="975" width="${(style.length + 2) * 9}" height="28" rx="4" fill="${pal.accent}" opacity="0.2"/>
+  <text x="42" y="993" font-size="12" fill="${pal.accent}" font-family="monospace" letter-spacing="1" text-transform="uppercase">${style.toUpperCase()}</text>
 </svg>`;
+
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
@@ -273,7 +412,24 @@ router.post("/openai/reels/:id/generate-stream", async (req, res): Promise<void>
 
     // 1. Generate script using GPT (with fallback if budget exceeded)
     let title = existing.title ?? existing.prompt.slice(0, 60);
-    let scenes: Array<{ description: string; narration: string }> = [{ description: existing.prompt, narration: existing.prompt }];
+
+    // Build 4 scene variations from the prompt for fallback
+    const buildFallbackScenes = (prompt: string, style: string): Array<{ description: string; narration: string }> => {
+      const sceneIntros: Record<string, string[]> = {
+        cinematic: ["Opening wide shot —", "Close-up detail of", "Dramatic reveal:", "Final cinematic frame —"],
+        motivational: ["Rise up —", "The challenge:", "Breaking through —", "Victory moment:"],
+        cartoon: ["Scene begins with", "Suddenly,", "Then discovers", "Happy ending —"],
+        documentary: ["Establishing shot:", "Key subject —", "Closer look at", "In conclusion:"],
+        educational: ["Introduction to", "Key concept:", "Step by step —", "Remember this:"],
+      };
+      const intros = sceneIntros[style] ?? sceneIntros.cinematic;
+      return intros.map((intro, i) => ({
+        description: `${intro} ${prompt}`,
+        narration: i === 0 ? prompt : `${intro} ${prompt.slice(0, 120)}`,
+      }));
+    };
+
+    let scenes: Array<{ description: string; narration: string }> = buildFallbackScenes(existing.prompt, existing.style);
     let fullNarration = existing.prompt;
 
     try {
