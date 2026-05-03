@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useLocation } from "wouter";
+import { useState, useRef, useCallback, useEffect } from "react";
+import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useCreateReel,
@@ -7,373 +7,521 @@ import {
   getGetReelStatsQueryKey,
   getGetReelQueryKey,
 } from "@workspace/api-client-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { motion, AnimatePresence } from "framer-motion";
 import { SiYoutube, SiTiktok, SiFacebook } from "react-icons/si";
-import { Film, Mic, Clock, Sparkles, CheckCircle, AlertCircle, Loader2, Languages } from "lucide-react";
+import {
+  Sparkles, Loader2, Video, Download, ChevronDown, ChevronUp,
+  Film, Mic, Clock, Languages, RotateCcw, ExternalLink,
+} from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { cleanPrompt } from "@/lib/utils";
 
+/* ─── constants ─────────────────────────────────────────────────────────── */
 const PLATFORMS = [
-  { id: "youtube", label: "YouTube Shorts", icon: SiYoutube, color: "text-red-500", active: "bg-red-500/10 border-red-500/40" },
-  { id: "tiktok",  label: "TikTok",         icon: SiTiktok,  color: "text-cyan-400", active: "bg-cyan-400/10 border-cyan-400/40" },
-  { id: "facebook",label: "Facebook Reels", icon: SiFacebook, color: "text-blue-500", active: "bg-blue-500/10 border-blue-500/40" },
+  { id: "youtube",  label: "YouTube",  Icon: SiYoutube,  color: "text-red-500",  ring: "ring-red-500/40" },
+  { id: "tiktok",   label: "TikTok",   Icon: SiTiktok,   color: "text-cyan-400", ring: "ring-cyan-400/40" },
+  { id: "facebook", label: "Facebook", Icon: SiFacebook, color: "text-blue-500", ring: "ring-blue-500/40" },
 ] as const;
 
 const STYLES = [
-  { id: "cinematic",    label: "Cinematic",    icon: "🎬" },
-  { id: "cartoon",      label: "Cartoon",      icon: "🎨" },
-  { id: "documentary",  label: "Documentary",  icon: "📽" },
-  { id: "motivational", label: "Motivational", icon: "⚡" },
-  { id: "educational",  label: "Educational",  icon: "📖" },
+  { id: "cinematic",    e: "🎬" }, { id: "cartoon",     e: "🎨" },
+  { id: "documentary",  e: "📽" }, { id: "motivational", e: "⚡" },
+  { id: "educational",  e: "📖" },
 ] as const;
 
 const VOICES = [
-  { id: "narrator",  label: "Narrator",  desc: "Deep & authoritative" },
-  { id: "energetic", label: "Energetic", desc: "High energy & hype" },
-  { id: "calm",      label: "Calm",      desc: "Soothing & measured" },
-  { id: "dramatic",  label: "Dramatic",  desc: "Intense & theatrical" },
-  { id: "friendly",  label: "Friendly",  desc: "Warm & conversational" },
+  { id: "narrator",  label: "Narrator"  }, { id: "energetic", label: "Energetic" },
+  { id: "calm",      label: "Calm"      }, { id: "dramatic",  label: "Dramatic"  },
+  { id: "friendly",  label: "Friendly"  },
 ] as const;
 
 const DURATIONS = [
-  { value: 15, label: "15s", desc: "Quick" },
-  { value: 30, label: "30s", desc: "Standard" },
-  { value: 60, label: "60s", desc: "Deep dive" },
+  { value: 15, label: "15s" }, { value: 30, label: "30s" }, { value: 60, label: "60s" },
 ] as const;
 
 const LANGUAGES = [
-  { id: "english", label: "English",      flag: "🇺🇸" },
-  { id: "urdu",    label: "Urdu / اردو",  flag: "🇵🇰" },
-  { id: "hindi",   label: "Hindi / हिंदी", flag: "🇮🇳" },
-  { id: "arabic",  label: "Arabic / عربي", flag: "🇸🇦" },
-  { id: "spanish", label: "Spanish",      flag: "🇪🇸" },
-  { id: "french",  label: "French",       flag: "🇫🇷" },
+  { id: "english", label: "English",       flag: "🇺🇸" },
+  { id: "urdu",    label: "Urdu / اردو",   flag: "🇵🇰" },
+  { id: "hindi",   label: "Hindi / हिंदी",  flag: "🇮🇳" },
+  { id: "arabic",  label: "Arabic / عربي",  flag: "🇸🇦" },
+  { id: "spanish", label: "Spanish",        flag: "🇪🇸" },
+  { id: "french",  label: "French",         flag: "🇫🇷" },
 ] as const;
 
-interface GenerationEvent {
-  type: string;
-  message?: string;
-  title?: string;
-  scenes?: number;
-  index?: number;
-  total?: number;
-  count?: number;
-  reel?: Record<string, unknown>;
+/* ─── video export helpers ───────────────────────────────────────────────── */
+async function loadImg(src: string): Promise<HTMLImageElement> {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => res(img);
+    img.onerror = rej;
+    img.src = src;
+  });
 }
 
+async function buildVideo(
+  frames: string[],
+  duration: number,
+  audioSrc: string | null | undefined,
+  onProgress: (n: number) => void,
+): Promise<Blob> {
+  const W = 576, H = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+  const frameDurationMs = (duration / frames.length) * 1000;
+  const stream = canvas.captureStream(30);
+
+  if (audioSrc) {
+    try {
+      const audioEl = new Audio(audioSrc);
+      const aCtx = new AudioContext();
+      const src = aCtx.createMediaElementSource(audioEl);
+      const dest = aCtx.createMediaStreamDestination();
+      src.connect(dest); src.connect(aCtx.destination);
+      const track = dest.stream.getAudioTracks()[0];
+      if (track) stream.addTrack(track);
+      audioEl.play().catch(() => {});
+    } catch { /* optional */ }
+  }
+
+  const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+    ? "video/webm;codecs=vp9" : "video/webm";
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_000_000 });
+  const chunks: BlobPart[] = [];
+  rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+  const done = new Promise<void>((r) => { rec.onstop = () => r(); });
+
+  rec.start(100);
+  const imgs = await Promise.all(frames.map(loadImg));
+  onProgress(10);
+
+  for (let i = 0; i < frames.length; i++) {
+    const t0 = performance.now(), t1 = t0 + frameDurationMs;
+    while (performance.now() < t1) {
+      const t = Math.min((performance.now() - t0) / frameDurationMs, 1);
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(imgs[i], 0, 0, W, H);
+      if (t > 0.8 && i < frames.length - 1) {
+        ctx.globalAlpha = (t - 0.8) / 0.2;
+        ctx.drawImage(imgs[i + 1], 0, 0, W, H);
+        ctx.globalAlpha = 1;
+      }
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    onProgress(10 + ((i + 1) / frames.length) * 80);
+  }
+  rec.stop();
+  await done;
+  onProgress(100);
+  return new Blob(chunks, { type: mime });
+}
+
+/* ─── types ─────────────────────────────────────────────────────────────── */
+type Phase = "idle" | "generating" | "building" | "done";
+interface GenEvent { type: string; message?: string; scenes?: number; index?: number; total?: number; count?: number; }
+
+/* ─── component ──────────────────────────────────────────────────────────── */
 export default function Create() {
-  const [, navigate] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-
-  const [prompt, setPrompt] = useState("");
-  const [platform, setPlatform] = useState<"youtube" | "tiktok" | "facebook">("tiktok");
-  const [style, setStyle] = useState<"cinematic" | "cartoon" | "documentary" | "motivational" | "educational">("cinematic");
-  const [voiceStyle, setVoiceStyle] = useState<"narrator" | "energetic" | "calm" | "dramatic" | "friendly">("narrator");
-  const [duration, setDuration] = useState(30);
-  const [language, setLanguage] = useState<typeof LANGUAGES[number]["id"]>("english");
-
-  const [generating, setGenerating] = useState(false);
-  const [events, setEvents] = useState<GenerationEvent[]>([]);
-  const [progress, setProgress] = useState(0);
-
   const createReel = useCreateReel();
 
-  const buildFullPrompt = () => {
+  const [prompt, setPrompt] = useState("");
+  const [platform, setPlatform] = useState<"youtube"|"tiktok"|"facebook">("tiktok");
+  const [style, setStyle]     = useState<typeof STYLES[number]["id"]>("cinematic");
+  const [voice, setVoice]     = useState<typeof VOICES[number]["id"]>("narrator");
+  const [duration, setDuration] = useState(30);
+  const [language, setLanguage] = useState<typeof LANGUAGES[number]["id"]>("english");
+  const [showOpts, setShowOpts] = useState(false);
+
+  const [phase, setPhase]       = useState<Phase>("idle");
+  const [genProgress, setGenProgress] = useState(0);
+  const [vidProgress, setVidProgress] = useState(0);
+  const [events, setEvents]     = useState<GenEvent[]>([]);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [reelId, setReelId]     = useState<number | null>(null);
+  const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
+
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  // auto-focus on mount
+  useEffect(() => { textRef.current?.focus(); }, []);
+
+  const buildPrompt = useCallback(() => {
     const lang = LANGUAGES.find(l => l.id === language);
-    if (language === "english") return prompt.trim();
-    return `[Generate all content in ${lang?.label ?? language}] ${prompt.trim()}`;
-  };
+    return language === "english"
+      ? prompt.trim()
+      : `[Generate all content in ${lang?.label ?? language}] ${prompt.trim()}`;
+  }, [prompt, language]);
 
   const handleGenerate = async () => {
-    if (!prompt.trim()) {
-      toast({ title: "Enter a prompt", description: "Describe what your reel should be about.", variant: "destructive" });
-      return;
-    }
-
-    setGenerating(true);
+    if (!prompt.trim()) { textRef.current?.focus(); return; }
+    setPhase("generating");
     setEvents([]);
-    setProgress(5);
+    setGenProgress(5);
+    setVideoUrl(null);
+    setVideoBlob(null);
+    setReelId(null);
 
     try {
       const reel = await createReel.mutateAsync({
-        data: { prompt: buildFullPrompt(), platform, style, voiceStyle, duration },
+        data: { prompt: buildPrompt(), platform, style, voiceStyle: voice, duration },
       });
-      setProgress(10);
+      setReelId(reel.id);
+      setGenProgress(10);
 
-      const response = await fetch(`/api/openai/reels/${reel.id}/generate-stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      const resp = await fetch(`/api/openai/reels/${reel.id}/generate-stream`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
       });
+      if (!resp.body) throw new Error("No stream");
 
-      if (!response.body) throw new Error("No stream received");
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let frames: string[] = [];
+      let audio: string | null = null;
+      let dur = duration;
 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
         for (const line of lines) {
           if (!line.startsWith("data: ")) continue;
           try {
-            const event: GenerationEvent = JSON.parse(line.slice(6));
-            setEvents((prev) => [...prev, event]);
-            if (event.type === "status")      setProgress((p) => Math.min(p + 8, 30));
-            if (event.type === "script")      setProgress(40);
-            if (event.type === "frame")       setProgress(40 + ((event.index ?? 0) + 1) / (event.total ?? 4) * 38);
-            if (event.type === "frames_done") setProgress(82);
-            if (event.type === "audio_done")  setProgress(93);
-            if (event.type === "done") {
-              setProgress(100);
+            const ev: GenEvent & { reel?: { frames?: string[]; audioBase64?: string; duration?: number } } = JSON.parse(line.slice(6));
+            setEvents((p) => [...p, ev]);
+            if (ev.type === "status")      setGenProgress((p) => Math.min(p + 8, 30));
+            if (ev.type === "script")      setGenProgress(40);
+            if (ev.type === "frame")       setGenProgress(40 + ((ev.index ?? 0) + 1) / (ev.total ?? 4) * 38);
+            if (ev.type === "frames_done") setGenProgress(82);
+            if (ev.type === "audio_done")  setGenProgress(93);
+            if (ev.type === "done") {
+              setGenProgress(100);
+              frames = (ev.reel?.frames as string[] | undefined) ?? [];
+              audio  = (ev.reel?.audioBase64 as string | undefined) ?? null;
+              dur    = (ev.reel?.duration as number | undefined) ?? duration;
               queryClient.invalidateQueries({ queryKey: getListReelsQueryKey() });
               queryClient.invalidateQueries({ queryKey: getGetReelStatsQueryKey() });
               queryClient.invalidateQueries({ queryKey: getGetReelQueryKey(reel.id) });
-              setTimeout(() => navigate(`/reel/${reel.id}`), 700);
             }
-            if (event.type === "error") {
-              toast({ title: "Generation failed", description: event.message, variant: "destructive" });
-            }
-          } catch { /* ignore parse errors */ }
+          } catch { /* ignore */ }
         }
       }
+
+      // If frames came from SSE done event, use them; otherwise fetch reel
+      if (!frames.length) {
+        const fetched = await fetch(`/api/reels/${reel.id}`);
+        if (fetched.ok) {
+          const data = await fetched.json();
+          frames = data.frames ?? [];
+          audio  = data.audioBase64 ?? null;
+          dur    = data.duration ?? duration;
+        }
+      }
+
+      if (!frames.length) {
+        setPhase("done");
+        toast({ title: "Reel saved", description: "No frames to render. View in library." });
+        return;
+      }
+
+      // Auto-build video
+      setPhase("building");
+      setVidProgress(0);
+      const blob = await buildVideo(frames, dur, audio, setVidProgress);
+      const url = URL.createObjectURL(blob);
+      setVideoBlob(blob);
+      setVideoUrl(url);
+      setPhase("done");
+
     } catch (err) {
       toast({ title: "Error", description: err instanceof Error ? err.message : "Something went wrong", variant: "destructive" });
-    } finally {
-      setGenerating(false);
+      setPhase("idle");
     }
   };
 
-  const getEventIcon = (e: GenerationEvent, isLast: boolean) => {
-    if (e.type === "error") return <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />;
-    if (e.type === "done")  return <CheckCircle className="w-4 h-4 text-green-500 shrink-0" />;
-    if (isLast && generating) return <Loader2 className="w-4 h-4 text-primary shrink-0 animate-spin" />;
-    return <CheckCircle className="w-4 h-4 text-green-500/60 shrink-0" />;
+  const handleDownload = () => {
+    if (!videoBlob || !videoUrl) return;
+    const a = document.createElement("a");
+    a.href = videoUrl;
+    a.download = `${cleanPrompt(prompt).slice(0, 40).replace(/\s+/g, "_")}.webm`;
+    a.click();
   };
 
-  const getEventLabel = (e: GenerationEvent) => {
-    if (e.type === "status")      return e.message ?? "Processing...";
-    if (e.type === "script")      return `Script ready — ${e.scenes ?? 0} scenes`;
-    if (e.type === "frame")       return `Generating scene ${(e.index ?? 0) + 1} of ${e.total ?? 4}...`;
-    if (e.type === "frames_done") return `${e.count ?? 0} frames generated`;
-    if (e.type === "audio_done")  return "Audio narration ready";
-    if (e.type === "done")        return "Reel complete! Redirecting...";
-    if (e.type === "error")       return e.message ?? "Error";
-    return e.type;
+  const handleReset = () => {
+    setPhase("idle");
+    setVideoUrl(null);
+    setVideoBlob(null);
+    setEvents([]);
+    setGenProgress(0);
+    setVidProgress(0);
+    setPrompt("");
+    setTimeout(() => textRef.current?.focus(), 100);
   };
+
+  const currentLang = LANGUAGES.find(l => l.id === language)!;
+  const currentPlat = PLATFORMS.find(p => p.id === platform)!;
 
   return (
-    <motion.div className="space-y-6 max-w-3xl" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
-      <div>
-        <h1 className="text-4xl font-bold tracking-tight bg-gradient-to-r from-white to-gray-400 bg-clip-text text-transparent">Create Reel</h1>
-        <p className="text-muted-foreground mt-1 text-lg">Describe your idea and let AI bring it to life.</p>
-      </div>
+    <div className="min-h-[80vh] flex flex-col items-center justify-start pt-8 pb-16">
+      <AnimatePresence mode="wait">
 
-      {!generating ? (
-        <div className="space-y-4">
-          {/* Prompt */}
-          <Card className="bg-card border-border">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm"><Sparkles className="w-4 h-4 text-primary" /> Your Idea</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Textarea
-                placeholder="e.g. A breathtaking time-lapse of a city coming alive at night, with golden lights reflecting on rain-soaked streets..."
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                className="min-h-24 resize-none bg-secondary border-border text-base"
-              />
-              <p className="text-xs text-muted-foreground mt-1.5">{prompt.length} chars — be specific for better results</p>
-            </CardContent>
-          </Card>
+        {/* ── IDLE: ChatGPT-style input ── */}
+        {phase === "idle" && (
+          <motion.div key="idle" className="w-full max-w-2xl space-y-6"
+            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}>
 
-          {/* Language */}
-          <Card className="bg-card border-border">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm"><Languages className="w-4 h-4 text-primary" /> Content Language</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {LANGUAGES.map((lang) => (
-                  <button
-                    key={lang.id}
-                    onClick={() => setLanguage(lang.id)}
-                    className={`flex flex-col items-center gap-1 py-2.5 px-2 rounded-xl border-2 transition-all text-center ${
-                      language === lang.id
-                        ? "border-primary bg-primary/10"
-                        : "border-border bg-secondary hover:bg-secondary/70"
-                    }`}
-                  >
-                    <span className="text-xl">{lang.flag}</span>
-                    <span className={`text-xs font-medium leading-tight ${language === lang.id ? "text-primary" : "text-muted-foreground"}`}>
-                      {lang.label.split(" / ")[0]}
-                    </span>
-                  </button>
-                ))}
+            <div className="text-center space-y-2">
+              <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 mb-2">
+                <Video className="w-7 h-7 text-primary" />
               </div>
-            </CardContent>
-          </Card>
-
-          {/* Platform */}
-          <Card className="bg-card border-border">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm">Platform</CardTitle>
-              <CardDescription className="text-xs">Where will this reel be published?</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-3 gap-3">
-                {PLATFORMS.map((p) => {
-                  const Icon = p.icon;
-                  return (
-                    <button
-                      key={p.id}
-                      onClick={() => setPlatform(p.id)}
-                      className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all ${
-                        platform === p.id ? p.active : "border-border bg-secondary hover:bg-secondary/80"
-                      }`}
-                    >
-                      <Icon className={`w-7 h-7 ${platform === p.id ? p.color : "text-muted-foreground"}`} />
-                      <span className={`text-xs font-medium ${platform === p.id ? "text-foreground" : "text-muted-foreground"}`}>{p.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Style */}
-          <Card className="bg-card border-border">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm"><Film className="w-4 h-4 text-primary" /> Visual Style</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-5 gap-2">
-                {STYLES.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setStyle(s.id)}
-                    className={`flex flex-col items-center gap-1.5 py-3 rounded-xl border-2 transition-all ${
-                      style === s.id ? "border-primary bg-primary/10" : "border-border bg-secondary hover:bg-secondary/80"
-                    }`}
-                  >
-                    <span className="text-xl">{s.icon}</span>
-                    <span className={`text-xs font-semibold ${style === s.id ? "text-primary" : "text-muted-foreground"}`}>{s.label}</span>
-                  </button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Voice + Duration — side by side */}
-          <div className="grid grid-cols-2 gap-4">
-            <Card className="bg-card border-border">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm"><Mic className="w-4 h-4 text-primary" /> Voice Style</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-1.5">
-                  {VOICES.map((v) => (
-                    <button
-                      key={v.id}
-                      onClick={() => setVoiceStyle(v.id)}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border transition-all text-left ${
-                        voiceStyle === v.id ? "border-primary bg-primary/10" : "border-border bg-secondary hover:bg-secondary/80"
-                      }`}
-                    >
-                      <span className={`text-sm font-medium ${voiceStyle === v.id ? "text-primary" : "text-foreground"}`}>{v.label}</span>
-                      <span className="text-xs text-muted-foreground">{v.desc}</span>
-                    </button>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-card border-border">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm"><Clock className="w-4 h-4 text-primary" /> Duration</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-2">
-                  {DURATIONS.map((d) => (
-                    <button
-                      key={d.value}
-                      onClick={() => setDuration(d.value)}
-                      className={`w-full flex items-center justify-between px-4 py-4 rounded-xl border-2 transition-all ${
-                        duration === d.value ? "border-primary bg-primary/10" : "border-border bg-secondary hover:bg-secondary/80"
-                      }`}
-                    >
-                      <span className={`text-2xl font-bold ${duration === d.value ? "text-primary" : "text-foreground"}`}>{d.label}</span>
-                      <span className="text-sm text-muted-foreground">{d.desc}</span>
-                    </button>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Button
-            size="lg"
-            className="w-full font-bold text-base py-6"
-            onClick={handleGenerate}
-            disabled={!prompt.trim() || createReel.isPending}
-          >
-            <Sparkles className="w-5 h-5 mr-2" />
-            Generate Reel
-          </Button>
-        </div>
-      ) : (
-        <Card className="bg-card border-border">
-          <CardHeader>
-            <CardTitle className="text-xl">Generating Your Reel</CardTitle>
-            <CardDescription>AI is working on your visuals and script...</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-2">
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Progress</span>
-                <span className="font-mono font-bold text-primary">{Math.round(progress)}%</span>
-              </div>
-              <Progress value={progress} className="h-3" />
+              <h1 className="text-3xl font-bold tracking-tight">Create a Video</h1>
+              <p className="text-muted-foreground">Describe your idea — AI will generate a short-form video reel</p>
             </div>
 
-            <div className="space-y-2 max-h-56 overflow-y-auto">
-              <AnimatePresence initial={false}>
-                {events.map((e, i) => (
-                  <motion.div
-                    key={i}
-                    initial={{ opacity: 0, x: -10 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="flex items-center gap-3 text-sm py-2 px-3 bg-secondary rounded-lg"
+            {/* Main prompt box */}
+            <div className="relative bg-card border border-border rounded-2xl shadow-lg overflow-hidden focus-within:border-primary/60 transition-colors">
+              <Textarea
+                ref={textRef}
+                placeholder="Describe your video idea... e.g. A motivational reel about never giving up, with a sunrise scene and powerful music"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) handleGenerate(); }}
+                className="min-h-32 resize-none border-0 bg-transparent text-base focus-visible:ring-0 p-4 pb-2"
+              />
+              {/* Bottom bar inside the box */}
+              <div className="flex items-center justify-between px-4 py-3 border-t border-border/50">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {/* Quick options as small pills */}
+                  {PLATFORMS.map((p) => {
+                    const Icon = p.Icon;
+                    return (
+                      <button key={p.id} onClick={() => setPlatform(p.id)}
+                        className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${
+                          platform === p.id
+                            ? `bg-secondary border-primary/50 ${p.color}`
+                            : "border-border bg-transparent text-muted-foreground hover:text-foreground"
+                        }`}>
+                        <Icon className="w-3 h-3" />{p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground hidden sm:block">{currentLang.flag} {currentDur(duration)}</span>
+                  <Button size="sm" variant="ghost" className="text-xs h-7 px-2 text-muted-foreground"
+                    onClick={() => setShowOpts((v) => !v)}>
+                    {showOpts ? <ChevronUp className="w-3 h-3 mr-1" /> : <ChevronDown className="w-3 h-3 mr-1" />}
+                    Options
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="px-4 font-semibold"
+                    onClick={handleGenerate}
+                    disabled={!prompt.trim() || createReel.isPending}
                   >
-                    {getEventIcon(e, i === events.length - 1)}
-                    <span className={
-                      e.type === "done" ? "text-green-400 font-semibold" :
-                      e.type === "error" ? "text-red-400" : "text-foreground"
-                    }>
-                      {getEventLabel(e)}
+                    <Sparkles className="w-4 h-4 mr-1.5" />Generate
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Collapsible options */}
+            <AnimatePresence>
+              {showOpts && (
+                <motion.div key="opts" className="bg-card border border-border rounded-2xl p-4 space-y-4"
+                  initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
+
+                  {/* Style */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><Film className="w-3 h-3" />Visual Style</p>
+                    <div className="flex flex-wrap gap-2">
+                      {STYLES.map((s) => (
+                        <button key={s.id} onClick={() => setStyle(s.id)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border transition-all ${
+                            style === s.id ? "bg-primary/10 border-primary/50 text-primary" : "border-border bg-secondary text-muted-foreground hover:text-foreground"
+                          }`}>
+                          {s.e} <span className="capitalize">{s.id}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Voice + Duration */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><Mic className="w-3 h-3" />Voice</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {VOICES.map((v) => (
+                          <button key={v.id} onClick={() => setVoice(v.id)}
+                            className={`px-3 py-1 rounded-full text-xs border transition-all ${
+                              voice === v.id ? "bg-primary/10 border-primary/50 text-primary" : "border-border bg-secondary text-muted-foreground"
+                            }`}>{v.label}</button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><Clock className="w-3 h-3" />Duration</p>
+                      <div className="flex gap-2">
+                        {DURATIONS.map((d) => (
+                          <button key={d.value} onClick={() => setDuration(d.value)}
+                            className={`flex-1 py-2 rounded-xl text-sm font-bold border-2 transition-all ${
+                              duration === d.value ? "border-primary bg-primary/10 text-primary" : "border-border bg-secondary text-muted-foreground"
+                            }`}>{d.label}</button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Language */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"><Languages className="w-3 h-3" />Language</p>
+                    <div className="flex flex-wrap gap-2">
+                      {LANGUAGES.map((l) => (
+                        <button key={l.id} onClick={() => setLanguage(l.id)}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border transition-all ${
+                            language === l.id ? "bg-primary/10 border-primary/50 text-primary" : "border-border bg-secondary text-muted-foreground hover:text-foreground"
+                          }`}>
+                          {l.flag} {l.label.split(" / ")[0]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <p className="text-center text-xs text-muted-foreground">Press Ctrl+Enter to generate quickly</p>
+          </motion.div>
+        )}
+
+        {/* ── GENERATING: live progress ── */}
+        {(phase === "generating" || phase === "building") && (
+          <motion.div key="gen" className="w-full max-w-md space-y-6 text-center"
+            initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+
+            <div className="space-y-3">
+              <div className="relative inline-flex items-center justify-center w-20 h-20 rounded-full bg-primary/10 border border-primary/20">
+                {phase === "generating"
+                  ? <Sparkles className="w-9 h-9 text-primary animate-pulse" />
+                  : <Video className="w-9 h-9 text-primary animate-pulse" />}
+                <svg className="absolute inset-0 w-20 h-20 -rotate-90" viewBox="0 0 80 80">
+                  <circle cx="40" cy="40" r="36" fill="none" stroke="currentColor" strokeWidth="3"
+                    className="text-primary/20" />
+                  <circle cx="40" cy="40" r="36" fill="none" stroke="currentColor" strokeWidth="3"
+                    strokeDasharray={`${2 * Math.PI * 36}`}
+                    strokeDashoffset={`${2 * Math.PI * 36 * (1 - (phase === "generating" ? genProgress : vidProgress) / 100)}`}
+                    className="text-primary transition-all duration-500" strokeLinecap="round" />
+                </svg>
+              </div>
+
+              <div>
+                <h2 className="text-xl font-bold">
+                  {phase === "generating" ? "Generating your reel..." : "Building video..."}
+                </h2>
+                <p className="text-muted-foreground text-sm mt-1 max-w-xs mx-auto line-clamp-2">
+                  "{cleanPrompt(prompt)}"
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <Progress value={phase === "generating" ? genProgress : vidProgress} className="h-2" />
+                <p className="text-xs text-muted-foreground">
+                  {phase === "generating"
+                    ? Math.round(genProgress) + "% — writing script & creating visuals"
+                    : Math.round(vidProgress) + "% — combining frames into video"}
+                </p>
+              </div>
+            </div>
+
+            {/* Live event log */}
+            {phase === "generating" && events.length > 0 && (
+              <div className="text-left bg-card border border-border rounded-xl p-3 space-y-1.5 max-h-40 overflow-y-auto">
+                {events.slice(-6).map((e, i) => (
+                  <div key={i} className="flex items-center gap-2 text-xs">
+                    {e.type === "done"
+                      ? <span className="text-green-400">✓</span>
+                      : i === Math.min(events.slice(-6).length - 1, 5)
+                        ? <Loader2 className="w-3 h-3 text-primary animate-spin shrink-0" />
+                        : <span className="text-muted-foreground">·</span>}
+                    <span className={e.type === "done" ? "text-green-400" : "text-muted-foreground"}>
+                      {eventLabel(e)}
                     </span>
-                  </motion.div>
+                  </div>
                 ))}
-              </AnimatePresence>
-              {events.length === 0 && (
-                <div className="flex items-center gap-3 text-sm py-2 px-3 bg-secondary rounded-lg">
-                  <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />
-                  <span>Starting generation...</span>
+              </div>
+            )}
+          </motion.div>
+        )}
+
+        {/* ── DONE: video result ── */}
+        {phase === "done" && (
+          <motion.div key="done" className="w-full max-w-sm space-y-4"
+            initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+
+            <div className="text-center space-y-1">
+              <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">
+                {currentLang.flag} {currentPlat.label} · {style} · {duration}s
+              </p>
+              <h2 className="text-xl font-bold line-clamp-2">{cleanPrompt(prompt)}</h2>
+            </div>
+
+            {/* Video player */}
+            <div className="rounded-2xl overflow-hidden border border-border bg-black shadow-xl"
+              style={{ aspectRatio: "9/16" }}>
+              {videoUrl ? (
+                <video src={videoUrl} controls autoPlay loop playsInline
+                  className="w-full h-full object-cover" style={{ colorScheme: "dark" }} />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                  <Film className="w-10 h-10" />
                 </div>
               )}
             </div>
-            <p className="text-xs text-muted-foreground text-center">Takes 30–90 seconds depending on complexity</p>
-          </CardContent>
-        </Card>
-      )}
-    </motion.div>
+
+            {/* Actions */}
+            <div className="space-y-2">
+              {videoUrl && (
+                <Button className="w-full font-semibold bg-green-600 hover:bg-green-700" onClick={handleDownload}>
+                  <Download className="w-4 h-4 mr-2" />Download Video
+                </Button>
+              )}
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1" onClick={handleReset}>
+                  <RotateCcw className="w-4 h-4 mr-2" />New Video
+                </Button>
+                {reelId && (
+                  <Button variant="outline" className="flex-1" asChild>
+                    <Link href={`/reel/${reelId}`}>
+                      <ExternalLink className="w-4 h-4 mr-2" />View Details
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+      </AnimatePresence>
+    </div>
   );
+}
+
+/* ─── helpers ────────────────────────────────────────────────────────────── */
+function currentDur(d: number) { return `${d}s`; }
+function eventLabel(e: GenEvent) {
+  if (e.type === "status")      return e.message ?? "Processing...";
+  if (e.type === "script")      return `Script ready — ${e.scenes ?? 0} scenes`;
+  if (e.type === "frame")       return `Scene ${(e.index ?? 0) + 1} of ${e.total ?? 4}`;
+  if (e.type === "frames_done") return `${e.count ?? 0} frames ready`;
+  if (e.type === "audio_done")  return "Audio narration done";
+  if (e.type === "done")        return "Generation complete!";
+  return e.message ?? e.type;
 }
