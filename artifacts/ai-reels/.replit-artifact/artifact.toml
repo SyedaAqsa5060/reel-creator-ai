@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "AI Reels Generator"
+version = "1.0.0"
+id = "artifacts/ai-reels"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18427
+
+[services.development]
+run = "pnpm --filter @workspace/ai-reels run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ai-reels", "run", "build" ]
+publicDir = "artifacts/ai-reels/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18427"
+BASE_PATH = "/"
