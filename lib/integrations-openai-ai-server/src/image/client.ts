@@ -2,31 +2,34 @@ import fs from "node:fs";
 import OpenAI, { toFile } from "openai";
 import { Buffer } from "node:buffer";
 
-if (!process.env.AI_INTEGRATIONS_OPENAI_BASE_URL) {
+const hasOwnKey = !!process.env.OPENAI_API_KEY;
+const hasReplitProxy =
+  !!process.env.AI_INTEGRATIONS_OPENAI_BASE_URL &&
+  !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+
+if (!hasOwnKey && !hasReplitProxy) {
   throw new Error(
-    "AI_INTEGRATIONS_OPENAI_BASE_URL must be set. Did you forget to provision the OpenAI AI integration?",
+    "No OpenAI credentials found. Set OPENAI_API_KEY environment variable with your own key, or provision the Replit OpenAI AI integration.",
   );
 }
 
-if (!process.env.AI_INTEGRATIONS_OPENAI_API_KEY) {
-  throw new Error(
-    "AI_INTEGRATIONS_OPENAI_API_KEY must be set. Did you forget to provision the OpenAI AI integration?",
-  );
-}
-
-export const openai = new OpenAI({
-  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-});
+export const openai = hasOwnKey
+  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  : new OpenAI({
+      apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
+      baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+    });
 
 export async function generateImageBuffer(
   prompt: string,
   size: "1024x1024" | "512x512" | "256x256" = "1024x1024"
 ): Promise<Buffer> {
+  const model = hasOwnKey ? "dall-e-3" : "gpt-image-1";
   const response = await openai.images.generate({
-    model: "gpt-image-1",
+    model,
     prompt,
     size,
+    response_format: "b64_json",
   });
   const base64 = response.data?.[0]?.b64_json ?? "";
   return Buffer.from(base64, "base64");
